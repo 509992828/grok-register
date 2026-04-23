@@ -1,5 +1,6 @@
 __pycache__/
 *.pyc
+.env
 logs/
 sso/
 chrome_data/

@@ -98,8 +98,20 @@ def _detect_mail_provider(api_base: str) -> str:
 def _provider_label() -> str:
     return "DuckMail" if _detect_mail_provider(TEMP_MAIL_API_BASE) == "duckmail" else "Temp Mail"
 
+
+def _normalize_requests_proxy(proxy_url: str) -> str:
+    parsed = urlparse(proxy_url)
+    scheme = parsed.scheme.lower()
+    if scheme == "socks5":
+        return f"socks5h{proxy_url[len(parsed.scheme):]}"
+    if scheme == "socks4":
+        return f"socks4a{proxy_url[len(parsed.scheme):]}"
+    return proxy_url
+
+
 def _create_session():
     """创建请求会话（优先 curl_cffi）。"""
+    normalized_proxy = _normalize_requests_proxy(PROXY) if PROXY else ""
     if curl_requests:
         session = curl_requests.Session()
         session.headers.update({
@@ -107,8 +119,8 @@ def _create_session():
             "Accept": "application/json",
             "Content-Type": "application/json",
         })
-        if PROXY:
-            session.proxies = {"http": PROXY, "https": PROXY}
+        if normalized_proxy:
+            session.proxies = {"http": normalized_proxy, "https": normalized_proxy}
         return session, True
 
     s = requests.Session()
@@ -121,8 +133,8 @@ def _create_session():
         "Accept": "application/json",
         "Content-Type": "application/json",
     })
-    if PROXY:
-        s.proxies = {"http": PROXY, "https": PROXY}
+    if normalized_proxy:
+        s.proxies = {"http": normalized_proxy, "https": normalized_proxy}
     return s, False
 
 

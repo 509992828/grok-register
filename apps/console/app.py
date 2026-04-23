@@ -200,6 +200,26 @@ def _mask_proxy(proxy_url: str) -> str:
     return f"{parsed.scheme}://{host}{port}"
 
 
+def _normalize_requests_proxy(proxy_url: str) -> str:
+    parsed = urlparse(proxy_url)
+    scheme = parsed.scheme.lower()
+    if scheme == "socks5":
+        return f"socks5h{proxy_url[len(parsed.scheme):]}"
+    if scheme == "socks4":
+        return f"socks4a{proxy_url[len(parsed.scheme):]}"
+    return proxy_url
+
+
+def _detect_temp_mail_provider(api_base: str, provider: str = "") -> str:
+    normalized = provider.strip().lower()
+    if normalized in {"duckmail", "temp-mail", "temp_mail", "generic"}:
+        return "duckmail" if normalized == "duckmail" else "generic"
+    hostname = (urlparse(api_base).hostname or "").lower()
+    if "duckmail" in hostname:
+        return "duckmail"
+    return "generic"
+
+
 def _request_with_optional_proxy(
     url: str,
     proxy_url: str = "",
@@ -209,7 +229,8 @@ def _request_with_optional_proxy(
 ) -> requests.Response:
     proxies = None
     if proxy_url:
-        proxies = {"http": proxy_url, "https": proxy_url}
+        normalized_proxy = _normalize_requests_proxy(proxy_url)
+        proxies = {"http": normalized_proxy, "https": normalized_proxy}
     return requests.request(
         method,
         url,
@@ -248,6 +269,12 @@ def run_health_checks() -> dict[str, Any]:
     api_conf = dict(defaults.get("api") or {})
     api_endpoint = str(api_conf.get("endpoint", "") or "").strip()
     temp_mail_api_base = str(defaults.get("temp_mail_api_base", "") or "").strip()
+    temp_mail_admin_password = str(defaults.get("temp_mail_admin_password", "") or "").strip()
+    temp_mail_domain = str(defaults.get("temp_mail_domain", "") or "").strip()
+    temp_mail_provider = _detect_temp_mail_provider(
+        temp_mail_api_base,
+        str(defaults.get("temp_mail_provider", "") or ""),
+    )
 
     warp_target = browser_proxy or request_proxy
     if not warp_target:
@@ -344,6 +371,20 @@ def run_health_checks() -> dict[str, Any]:
                 "未配置临时邮箱 API",
                 "当前系统默认配置里没有 `temp_mail_api_base`，注册流程会在创建邮箱阶段直接失败。",
                 "-",
+            )
+        )
+    elif not temp_mail_admin_password or (temp_mail_provider != "duckmail" and not temp_mail_domain):
+        missing = ["temp_mail_admin_password"] if not temp_mail_admin_password else []
+        if temp_mail_provider != "duckmail" and not temp_mail_domain:
+            missing.append("temp_mail_domain")
+        items.append(
+            _build_health_item(
+                "temp_mail",
+                "Temp Mail API",
+                False,
+                "配置不完整",
+                f"当前系统默认配置缺少 {', '.join(f'`{key}`' for key in missing)}，任务创建邮箱时会直接失败。",
+                temp_mail_api_base,
             )
         )
     else:
